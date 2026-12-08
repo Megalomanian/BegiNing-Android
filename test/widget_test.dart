@@ -101,6 +101,17 @@ class FakePortalStorage extends PortalStorage {
   Future<void> writeElectiveMemo(String sid, int memo) async {
     electiveMemos[sid] = memo;
   }
+
+  final Set<String> seenPromos = <String>{};
+
+  @override
+  Future<bool> hasSeenPromo(String promoId) async =>
+      seenPromos.contains(promoId);
+
+  @override
+  Future<void> markPromoSeen(String promoId) async {
+    seenPromos.add(promoId);
+  }
 }
 
 Map<String, Object?> _buildSampleDashboardPayload({bool includeBa24 = false}) {
@@ -1031,6 +1042,65 @@ void main() {
         expect(find.textContaining('数字化商业模式创新'), findsWidgets);
         expect(find.textContaining('品牌战略管理'), findsWidgets);
         expect(find.textContaining('第二课堂素质拓展'), findsWidgets);
+
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'HomeShell auto-displays backend-pushed promotion modal and records seen state',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dashWithPromo = _buildSampleDashboardPayload();
+        dashWithPromo['announcement'] = <String, Object?>{
+          'enabled': true,
+          'id': 'promo_ai_relay_01',
+          'badge_zh': '校内生态上新',
+          'title_zh': '宁大校内 AI 模型中转站开启公测',
+          'body_zh': '支持使用欢迎宁来账号一键授权登录。',
+          'cta_label_zh': '立即体验',
+          'cta_url': 'https://course.20051004.xyz',
+          'show_once': true,
+        };
+
+        final storage = FakePortalStorage()..auth = 'tok_promo';
+        final mockHttp = MockClient((request) async {
+          return _jsonResponse(dashWithPromo);
+        });
+
+        final ctrl = PortalController(
+          storage: storage,
+          apiClient: PortalApiClient(
+            baseUrl: 'http://127.0.0.1:18580',
+            httpClient: mockHttp,
+          ),
+        );
+        await ctrl.init();
+        expect(ctrl.pendingAutoAnnouncement?.id, 'promo_ai_relay_01');
+
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              theme: BegiNingTheme.light(),
+              home: HomeShell(ctrl: ctrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('宁大校内 AI 模型中转站开启公测'), findsOneWidget);
+        expect(find.text('立即体验'), findsOneWidget);
+
+        await tester.tap(find.text('我知道了'));
+        await tester.pumpAndSettle();
+
+        expect(storage.seenPromos.contains('promo_ai_relay_01'), isTrue);
+        expect(ctrl.pendingAutoAnnouncement, isNull);
 
         ctrl.dispose();
       },

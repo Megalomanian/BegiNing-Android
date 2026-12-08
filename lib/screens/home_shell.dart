@@ -28,6 +28,7 @@ class _HomeShellState extends State<HomeShell>
     vsync: this,
     duration: const Duration(milliseconds: 900),
   );
+  String? _autoPopupInFlightId;
 
   @override
   void dispose() {
@@ -99,6 +100,14 @@ class _HomeShellState extends State<HomeShell>
     ];
 
     final showSyncBar = ctrl.syncing || ctrl.syncDoneBanner;
+    final pendingAnn = ctrl.pendingAutoAnnouncement;
+    if (pendingAnn != null && _autoPopupInFlightId != pendingAnn.id) {
+      _autoPopupInFlightId = pendingAnn.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(showPromoAnnouncementDialog(context, ctrl, pendingAnn));
+      });
+    }
 
     return Scaffold(
       body: Column(
@@ -149,6 +158,29 @@ class _HomeShellState extends State<HomeShell>
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (d.announcement != null) ...[
+                              TopPillButton(
+                                tooltip: 'Notice',
+                                padding: EdgeInsets.zero,
+                                onTap: () {
+                                  unawaited(
+                                    showPromoAnnouncementDialog(
+                                      context,
+                                      ctrl,
+                                      d.announcement!,
+                                    ),
+                                  );
+                                },
+                                child: const Text(
+                                  '✦',
+                                  style: TextStyle(
+                                    color: BegiNingColors.accent,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             TopPillButton(
                               tooltip: 'Sync',
                               padding: EdgeInsets.zero,

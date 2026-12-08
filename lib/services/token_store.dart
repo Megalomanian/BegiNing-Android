@@ -131,4 +131,16 @@ class PortalStorage {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('nxu_elective_memo_$sid', memo);
   }
+
+  Future<bool> hasSeenPromo(String promoId) async {
+    if (promoId.isEmpty) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('nxu_promo_seen_$promoId') ?? false;
+  }
+
+  Future<void> markPromoSeen(String promoId) async {
+    if (promoId.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('nxu_promo_seen_$promoId', true);
+  }
 }

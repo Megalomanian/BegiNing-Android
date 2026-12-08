@@ -954,6 +954,68 @@ class BA24Audit {
   }
 }
 
+class PromoAnnouncement {
+  const PromoAnnouncement({
+    required this.enabled,
+    required this.id,
+    required this.badgeZh,
+    required this.badgeEn,
+    required this.titleZh,
+    required this.titleEn,
+    required this.bodyZh,
+    required this.bodyEn,
+    required this.imageUrl,
+    required this.ctaLabelZh,
+    required this.ctaLabelEn,
+    required this.ctaUrl,
+    required this.dismissLabelZh,
+    required this.dismissLabelEn,
+    required this.showOnLogin,
+    required this.showOnce,
+  });
+
+  final bool enabled;
+  final String id;
+  final String badgeZh;
+  final String badgeEn;
+  final String titleZh;
+  final String titleEn;
+  final String bodyZh;
+  final String bodyEn;
+  final String imageUrl;
+  final String ctaLabelZh;
+  final String ctaLabelEn;
+  final String ctaUrl;
+  final String dismissLabelZh;
+  final String dismissLabelEn;
+  final bool showOnLogin;
+  final bool showOnce;
+
+  bool get isRenderable =>
+      enabled && (titleZh.trim().isNotEmpty || bodyZh.trim().isNotEmpty);
+
+  factory PromoAnnouncement.fromJson(Map<String, Object?> json) {
+    return PromoAnnouncement(
+      enabled: _asBool(json['enabled']),
+      id: _asString(json['id']),
+      badgeZh: _asString(json['badge_zh']),
+      badgeEn: _asString(json['badge_en']),
+      titleZh: _asString(json['title_zh']),
+      titleEn: _asString(json['title_en']),
+      bodyZh: _asString(json['body_zh']),
+      bodyEn: _asString(json['body_en']),
+      imageUrl: _asString(json['image_url']),
+      ctaLabelZh: _asString(json['cta_label_zh']),
+      ctaLabelEn: _asString(json['cta_label_en']),
+      ctaUrl: _asString(json['cta_url']),
+      dismissLabelZh: _asString(json['dismiss_label_zh']),
+      dismissLabelEn: _asString(json['dismiss_label_en']),
+      showOnLogin: _asBool(json['show_on_login']),
+      showOnce: _asBool(json['show_once'], true),
+    );
+  }
+}
+
 class DashboardData {
   const DashboardData({
     required this.rawJson,
@@ -970,6 +1032,7 @@ class DashboardData {
     required this.electiveAudit,
     required this.electiveCatalog,
     this.ba24Audit,
+    this.announcement,
   });
 
   final Map<String, Object?> rawJson;
@@ -986,6 +1049,7 @@ class DashboardData {
   final ElectiveAudit electiveAudit;
   final List<ElectiveCatalogItem> electiveCatalog;
   final BA24Audit? ba24Audit;
+  final PromoAnnouncement? announcement;
 
   factory DashboardData.fromJson(Map<String, Object?> json) {
     final ttBySemRaw = _asMap(json['timetables_by_sem']);
@@ -996,6 +1060,14 @@ class DashboardData {
 
     final ba24Raw = json['ba24_audit'];
     final ba24 = ba24Raw is Map ? BA24Audit.fromJson(_asMap(ba24Raw)) : null;
+
+    final annRaw = json['announcement'];
+    final annParsed = annRaw is Map
+        ? PromoAnnouncement.fromJson(_asMap(annRaw))
+        : null;
+    final ann = (annParsed != null && annParsed.isRenderable)
+        ? annParsed
+        : null;
 
     return DashboardData(
       rawJson: json,
@@ -1018,6 +1090,7 @@ class DashboardData {
           .map((e) => ElectiveCatalogItem.fromJson(_asMap(e)))
           .toList(),
       ba24Audit: ba24,
+      announcement: ann,
     );
   }
 }

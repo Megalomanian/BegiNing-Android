@@ -3,8 +3,8 @@
   <h1>欢迎宁来 · BegiNing for Android</h1>
   <p>面向宁夏大学教务系统的轻量级原生 Android 客户端（Flutter 构建 · 1:1 复刻移动端视觉与交互）</p>
   <p>
-    <a href="https://github.com/Megalomanian/BegiNing-Android/releases/latest/download/BegiNing-v1.0.0-android.apk">
-      <img src="https://img.shields.io/badge/Android_APK-v1.0.0_直接下载-D97757?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+    <a href="https://course.20051004.xyz/download/BegiNing-android.apk">
+      <img src="https://img.shields.io/badge/Android_APK-国内高速直链下载-D97757?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
     </a>
     <a href="https://course.20051004.xyz/m">
       <img src="https://img.shields.io/badge/移动网页端-立即体验-2E6B4E?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Mobile Web" />
@@ -31,7 +31,7 @@
 | **产品导航主页** | 功能导览、多端入口汇总与安装说明 | [BegiNing-Home](https://github.com/Megalomanian/BegiNing-Home) · [在线主页](https://megalomanian.github.io/BegiNing-Home/) |
 | **桌面网页端** | 电脑大屏查课表、核对培养方案、导出留学 CSV | <https://course.20051004.xyz/?view=desktop> |
 | **移动网页端** | 手机浏览器免安装即开即用 / PWA 添加主屏幕 | <https://course.20051004.xyz/m> |
-| **Android 客户端** | 原生流畅体验、加密令牌持久化、离线快照秒开 | [下载 BegiNing-v1.0.0-android.apk](https://github.com/Megalomanian/BegiNing-Android/releases/latest/download/BegiNing-v1.0.0-android.apk) |
+| **Android 客户端** | 原生流畅体验、加密令牌持久化、离线快照秒开 | [国内高速直链下载 APK](https://course.20051004.xyz/download/BegiNing-android.apk)（[GitHub Release 备用源](https://github.com/Megalomanian/BegiNing-Android/releases/latest)） |
 | **Apple / iOS 客户端** | iPhone / iPad 原生端规划中 | **敬请期待（Coming Soon）** · 现阶段推荐 Safari 打开移动网页端并「添加到主屏幕」 |
 | **Go 服务端仓库** | 高并发教务网关、共享会话池与隐私排名后端源码 | [Megalomanian/BegiNing](https://github.com/Megalomanian/BegiNing) |
 

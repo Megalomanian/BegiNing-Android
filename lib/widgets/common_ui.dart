@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/config.dart';
 import '../core/theme.dart';
+import '../models/portal_models.dart';
 import '../state/portal_controller.dart';
 
 enum BadgeTone { high, mid, pass, fail }
@@ -531,4 +532,182 @@ Future<void> showServerConfigDialog(
     },
   );
   textCtrl.dispose();
+}
+
+Uri? _resolveSafePromoUri(String rawUrl, String serverBaseUrl) {
+  final s = rawUrl.trim();
+  if (s.isEmpty) return null;
+  if (s.startsWith('/') && !s.startsWith('//')) {
+    return Uri.tryParse('${AppConfig.normalizeServerUrl(serverBaseUrl)}$s');
+  }
+  final parsed = Uri.tryParse(s);
+  if (parsed == null || parsed.host.isEmpty) return null;
+  final scheme = parsed.scheme.toLowerCase();
+  if (scheme == 'https') return parsed;
+  if (scheme == 'http') {
+    final h = parsed.host.toLowerCase();
+    if (h == '127.0.0.1' || h == 'localhost' || h == '10.0.2.2') {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+Future<void> showPromoAnnouncementDialog(
+  BuildContext context,
+  PortalController ctrl,
+  PromoAnnouncement ann,
+) async {
+  final isEn = ctrl.lang == 'en';
+  final badge = (isEn && ann.badgeEn.isNotEmpty) ? ann.badgeEn : ann.badgeZh;
+  final title = (isEn && ann.titleEn.isNotEmpty) ? ann.titleEn : ann.titleZh;
+  final body = (isEn && ann.bodyEn.isNotEmpty) ? ann.bodyEn : ann.bodyZh;
+  final ctaLabel = (isEn && ann.ctaLabelEn.isNotEmpty)
+      ? ann.ctaLabelEn
+      : (ann.ctaLabelZh.isNotEmpty
+            ? ann.ctaLabelZh
+            : (isEn ? 'Open →' : '立即前往 →'));
+  final dismissLabel = (isEn && ann.dismissLabelEn.isNotEmpty)
+      ? ann.dismissLabelEn
+      : (ann.dismissLabelZh.isNotEmpty
+            ? ann.dismissLabelZh
+            : (isEn ? 'Got it' : '我知道了'));
+  final ctaUri = _resolveSafePromoUri(ann.ctaUrl, ctrl.serverUrl);
+  final paragraphs = body
+      .split(RegExp(r'\r?\n'))
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList();
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      return Dialog(
+        backgroundColor: ctx.surfaceColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: ctx.borderColor),
+        ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    if (badge.isNotEmpty)
+                      ScoreBadge(text: '✦ $badge', tone: BadgeTone.mid),
+                    const Spacer(),
+                    TopPillButton(
+                      padding: EdgeInsets.zero,
+                      onTap: () => Navigator.of(ctx).pop(),
+                      child: Icon(
+                        Icons.close,
+                        size: 15,
+                        color: ctx.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                if (title.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    title,
+                    style: ctx.serifStyle(
+                      fontSize: 19.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.32,
+                    ),
+                  ),
+                ],
+                if (paragraphs.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < paragraphs.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 7),
+                            Text(
+                              paragraphs[i],
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                height: 1.6,
+                                color: ctx.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 42,
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: ctx.subtleColor,
+                            foregroundColor: ctx.textSecondary,
+                            side: BorderSide(color: ctx.borderColor),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                          ),
+                          child: Text(dismissLabel),
+                        ),
+                      ),
+                    ),
+                    if (ctaUri != null) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 1,
+                        child: SizedBox(
+                          height: 42,
+                          child: FilledButton(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              unawaited(
+                                launchUrl(
+                                  ctaUri,
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                              );
+                            },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: BegiNingColors.accent,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                            child: Text(
+                              ctaLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+  await ctrl.acknowledgePromo(ann);
 }

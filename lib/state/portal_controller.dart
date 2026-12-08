@@ -28,6 +28,7 @@ class PortalController extends ChangeNotifier {
 
   String? _portalAuth;
   DashboardData? dashboard;
+  PromoAnnouncement? pendingAutoAnnouncement;
 
   // Login & CAPTCHA state
   String challengeId = '';
@@ -159,12 +160,23 @@ class PortalController extends ChangeNotifier {
         electiveAudit: data.electiveAudit,
         electiveCatalog: data.electiveCatalog,
         ba24Audit: data.ba24Audit,
+        announcement: data.announcement,
       );
     }
     dashboard = adjusted;
 
     if (persistCache) {
       await _storage.writeCachedDashboard(data.rawJson);
+      final ann = adjusted.announcement;
+      if (ann != null && ann.isRenderable) {
+        final alreadySeen =
+            ann.showOnce &&
+            ann.id.isNotEmpty &&
+            await _storage.hasSeenPromo(ann.id);
+        pendingAutoAnnouncement = alreadySeen ? null : ann;
+      } else {
+        pendingAutoAnnouncement = null;
+      }
     }
     if (selectedSemester.isEmpty) {
       selectedSemester = adjusted.currentSemesterId.isNotEmpty
@@ -413,6 +425,7 @@ class PortalController extends ChangeNotifier {
         electiveAudit: d.electiveAudit,
         electiveCatalog: d.electiveCatalog,
         ba24Audit: d.ba24Audit,
+        announcement: d.announcement,
       );
       selectedWeek = tt.currentWeek ?? 1;
       notifyListeners();
@@ -448,6 +461,7 @@ class PortalController extends ChangeNotifier {
         electiveAudit: d.electiveAudit,
         electiveCatalog: d.electiveCatalog,
         ba24Audit: d.ba24Audit,
+        announcement: d.announcement,
       );
       selectedWeek = tt.currentWeek ?? 1;
     } finally {
@@ -594,6 +608,14 @@ class PortalController extends ChangeNotifier {
 
   void setCatalogQuery(String query) {
     catalogQuery = query;
+    notifyListeners();
+  }
+
+  Future<void> acknowledgePromo(PromoAnnouncement ann) async {
+    pendingAutoAnnouncement = null;
+    if (ann.showOnce && ann.id.isNotEmpty) {
+      await _storage.markPromoSeen(ann.id);
+    }
     notifyListeners();
   }
 
