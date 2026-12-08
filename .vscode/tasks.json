@@ -1,0 +1,60 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Audit: Full Flutter & Security Check",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "Audit: Dart Analyze (Strict)",
+        "Audit: Dart Security & Privacy Scan",
+        "Audit: Dart Format Check",
+        "Test: Flutter Unit & Widget Tests"
+      ],
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Audit: Dart Analyze (Strict)",
+      "type": "shell",
+      "command": "flutter analyze --fatal-infos",
+      "problemMatcher": "$dart-analyze"
+    },
+    {
+      "label": "Audit: Dart Security & Privacy Scan",
+      "type": "shell",
+      "command": "dart run tool/security_audit.dart",
+      "problemMatcher": {
+        "owner": "begining-security-audit",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^([^:\\s][^:]*):(\\d+):(\\d+):\\s+(error|warning|info)\\s+\\[(SEC-\\d+)\\]:\\s+(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      }
+    },
+    {
+      "label": "Audit: Dart Format Check",
+      "type": "shell",
+      "command": "dart format --output=none --set-exit-if-changed lib test tool",
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: Flutter Unit & Widget Tests",
+      "type": "shell",
+      "command": "flutter test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build: Android Release APK",
+      "type": "shell",
+      "command": "flutter build apk --release",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    }
+  ]
+}
