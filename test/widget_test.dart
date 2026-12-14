@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:begining_app/core/config.dart';
 import 'package:begining_app/core/theme.dart';
@@ -103,6 +104,7 @@ class FakePortalStorage extends PortalStorage {
   }
 
   final Set<String> seenPromos = <String>{};
+  String ignoredUpdateVersion = '';
 
   @override
   Future<bool> hasSeenPromo(String promoId) async =>
@@ -111,6 +113,14 @@ class FakePortalStorage extends PortalStorage {
   @override
   Future<void> markPromoSeen(String promoId) async {
     seenPromos.add(promoId);
+  }
+
+  @override
+  Future<String> readIgnoredUpdateVersion() async => ignoredUpdateVersion;
+
+  @override
+  Future<void> writeIgnoredUpdateVersion(String versionKey) async {
+    ignoredUpdateVersion = versionKey;
   }
 }
 
@@ -523,6 +533,108 @@ void main() {
       expect(AppConfig.validateServerUrl('ftp://example.com'), isNotNull);
       expect(AppConfig.validateServerUrl(''), isNotNull);
     });
+
+    test(
+      'resolveSafeExternalUri resolves relative/HTTPS and blocks unsafe URLs',
+      () {
+        expect(
+          AppConfig.resolveSafeExternalUri(
+            '/download/BegiNing-android.apk',
+            'https://course.20051004.xyz',
+          ).toString(),
+          'https://course.20051004.xyz/download/BegiNing-android.apk',
+        );
+        expect(
+          AppConfig.resolveSafeExternalUri(
+            'https://github.com/Megalomanian/BegiNing-Android/releases/latest',
+            'https://course.20051004.xyz',
+          )?.scheme,
+          'https',
+        );
+        expect(
+          AppConfig.resolveSafeExternalUri(
+            '//evil.example/fake.apk',
+            'https://course.20051004.xyz',
+          ),
+          isNull,
+        );
+        expect(
+          AppConfig.resolveSafeExternalUri(
+            'javascript:alert(1)',
+            'https://course.20051004.xyz',
+          ),
+          isNull,
+        );
+        expect(
+          AppConfig.resolveSafeExternalUri(
+            'http://course.20051004.xyz/download/BegiNing-android.apk',
+            'https://course.20051004.xyz',
+          ),
+          isNull,
+        );
+      },
+    );
+
+    test('AppConfig version matches pubspec.yaml version', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(
+        r'^version:\s*([^\s+#]+)\+(\d+)\s*$',
+        multiLine: true,
+      ).firstMatch(pubspec);
+      expect(match, isNotNull);
+      expect(match!.group(1), AppConfig.appVersion);
+      expect(int.parse(match.group(2)!), AppConfig.appBuildNumber);
+    });
+  });
+
+  group('AppUpdateInfo version comparison & force policy', () {
+    test(
+      'compares build numbers, semver fallback, and min_supported_build',
+      () {
+        final upd = AppUpdateInfo.fromJson(<String, Object?>{
+          'latest_version': '1.2.0',
+          'latest_build': 3,
+          'min_supported_build': 2,
+          'download_url': '/download/BegiNing-android.apk',
+          'changelog_zh': '优化课表加载\n修复若干问题',
+        });
+        expect(upd.isValid, isTrue);
+        expect(upd.displayVersion, 'v1.2.0');
+        expect(
+          upd.hasUpdateFor(currentBuild: 1, currentVersion: '1.0.0'),
+          isTrue,
+        );
+        expect(
+          upd.isForceRequiredFor(currentBuild: 1, currentVersion: '1.0.0'),
+          isTrue,
+        );
+        expect(
+          upd.hasUpdateFor(currentBuild: 2, currentVersion: '1.1.0'),
+          isTrue,
+        );
+        expect(
+          upd.isForceRequiredFor(currentBuild: 2, currentVersion: '1.1.0'),
+          isFalse,
+        );
+        expect(
+          upd.hasUpdateFor(currentBuild: 3, currentVersion: '1.2.0'),
+          isFalse,
+        );
+
+        final semverOnly = AppUpdateInfo.fromJson(<String, Object?>{
+          'version': 'v1.1.0',
+          'apk_url': '/download/BegiNing-android.apk',
+        });
+        expect(
+          semverOnly.hasUpdateFor(currentBuild: 1, currentVersion: '1.0.0'),
+          isTrue,
+        );
+        expect(
+          semverOnly.hasUpdateFor(currentBuild: 1, currentVersion: '1.1.0'),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('StudyAbroadEngine', () {
@@ -1101,6 +1213,419 @@ void main() {
 
         expect(storage.seenPromos.contains('promo_ai_relay_01'), isTrue);
         expect(ctrl.pendingAutoAnnouncement, isNull);
+
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'HomeShell auto-displays update dialog, skips ignored version, and supports manual check',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dashPayload = _buildSampleDashboardPayload();
+        final updatePayload = <String, Object?>{
+          'ok': true,
+          'latest_version': '1.1.0',
+          'latest_build': 2,
+          'min_supported_build': 1,
+          'download_url': '/download/BegiNing-android.apk',
+          'changelog_zh': '1. 新增应用内版本检查\n2. 课表切换更流畅',
+          'published_at': '2026-12-15',
+        };
+
+        final storage = FakePortalStorage()..auth = 'tok_upd';
+        final mockHttp = MockClient((request) async {
+          if (request.url.path == '/api/dashboard') {
+            return _jsonResponse(dashPayload);
+          }
+          if (request.url.path == '/api/app/version') {
+            return _jsonResponse(updatePayload);
+          }
+          return _jsonResponse(<String, Object?>{'ok': true});
+        });
+
+        final ctrl = PortalController(
+          storage: storage,
+          apiClient: PortalApiClient(
+            baseUrl: 'http://127.0.0.1:18580',
+            httpClient: mockHttp,
+          ),
+          appVersion: '1.0.0',
+          appBuildNumber: 1,
+        );
+        await ctrl.init();
+
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              theme: BegiNingTheme.light(),
+              home: HomeShell(ctrl: ctrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(ctrl.pendingAutoUpdate?.versionKey, '1.1.0+2');
+
+        expect(find.text('欢迎宁来 v1.1.0 已发布'), findsOneWidget);
+        expect(find.text('前往下载更新 →'), findsOneWidget);
+        expect(find.text('忽略此版本'), findsOneWidget);
+
+        await tester.tap(find.text('忽略此版本'));
+        await tester.pumpAndSettle();
+
+        expect(storage.ignoredUpdateVersion, '1.1.0+2');
+        expect(ctrl.pendingAutoUpdate, isNull);
+
+        // Auto-check respects ignored version
+        await ctrl.checkForUpdates(manual: false);
+        expect(ctrl.pendingAutoUpdate, isNull);
+
+        // AccountSheet still shows NEW badge and allows manual re-open
+        await tester.tap(find.text('林宁夏'));
+        await tester.pumpAndSettle();
+        expect(find.text('应用更新'), findsOneWidget);
+        expect(find.text('NEW'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('应用更新'));
+        await tester.tap(find.text('应用更新'));
+        await tester.pumpAndSettle();
+        expect(find.text('欢迎宁来 v1.1.0 已发布'), findsOneWidget);
+
+        await tester.tap(find.text('稍后再说'));
+        await tester.pumpAndSettle();
+
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'Forced update ignores skip preference and hides dismiss controls',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dashPayload = _buildSampleDashboardPayload();
+        dashPayload['app_update'] = <String, Object?>{
+          'latest_version': '2.0.0',
+          'latest_build': 5,
+          'min_supported_build': 3,
+          'download_url': '/download/BegiNing-android.apk',
+          'changelog_zh': '教务接口升级，必须更新客户端。',
+        };
+
+        final storage = FakePortalStorage()
+          ..auth = 'tok_force'
+          ..ignoredUpdateVersion = '2.0.0+5';
+        final mockHttp = MockClient((request) async {
+          if (request.url.path == '/api/dashboard') {
+            return _jsonResponse(dashPayload);
+          }
+          return _jsonResponse(<String, Object?>{}, status: 404);
+        });
+
+        final ctrl = PortalController(
+          storage: storage,
+          apiClient: PortalApiClient(
+            baseUrl: 'http://127.0.0.1:18580',
+            httpClient: mockHttp,
+          ),
+          appVersion: '1.0.0',
+          appBuildNumber: 1,
+        );
+        await ctrl.init();
+        expect(ctrl.pendingAutoUpdate?.versionKey, '2.0.0+5');
+
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              theme: BegiNingTheme.light(),
+              home: HomeShell(ctrl: ctrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('✦ 重要版本更新'), findsOneWidget);
+        expect(find.text('欢迎宁来 v2.0.0 已发布'), findsOneWidget);
+        expect(find.text('前往下载更新 →'), findsOneWidget);
+        expect(find.text('稍后再说'), findsNothing);
+        expect(find.text('忽略此版本'), findsNothing);
+
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'AccountSheet manual check handles 404 gracefully with direct download shortcut',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dashPayload = _buildSampleDashboardPayload();
+        final storage = FakePortalStorage()..auth = 'tok_404';
+        final mockHttp = MockClient((request) async {
+          if (request.url.path == '/api/dashboard') {
+            return _jsonResponse(dashPayload);
+          }
+          return _jsonResponse(<String, Object?>{}, status: 404);
+        });
+
+        final ctrl = PortalController(
+          storage: storage,
+          apiClient: PortalApiClient(
+            baseUrl: 'http://127.0.0.1:18580',
+            httpClient: mockHttp,
+          ),
+          appVersion: '1.0.0',
+          appBuildNumber: 1,
+        );
+        await ctrl.init();
+
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              theme: BegiNingTheme.light(),
+              home: HomeShell(ctrl: ctrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('林宁夏'));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('应用更新'));
+        await tester.tap(find.text('应用更新'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('前往下载页'), findsOneWidget);
+
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'Academic warning critical card & bottom sheet render cleanly at 390x844',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dashPayload = _buildSampleDashboardPayload();
+        dashPayload['academic_warning'] = <String, Object?>{
+          'status': 'critical',
+          'has_alert': true,
+          'redline_count': 2,
+          'todo_count': 2,
+          'graded_course_count': 8,
+          'alerts': <Object?>[
+            <String, Object?>{
+              'code': 'year_demotion_1_2',
+              'severity': 'critical',
+              'category': 'redline',
+              'title_zh': '2025-2026 学年触及降级试读红线（未过 50.0%）',
+              'title_en': '2025-2026 Probation Redline',
+              'summary_zh': '该学年已出分 24.0 学分中未获 12.0 学分。',
+              'summary_en': '12.0 of 24.0 credits unpassed.',
+              'rule_ref_zh': '依据《宁夏大学本科生学籍管理规定》（宁大校发〔2025〕20号）第四十一条',
+              'rule_ref_en': 'Ref: NXU 2025 No. 20 Art. 41',
+            },
+          ],
+          'yearly_risks': <Object?>[
+            <String, Object?>{
+              'school_year': '2025-2026',
+              'attempted_credits': 24.0,
+              'earned_credits': 12.0,
+              'failed_credits': 12.0,
+              'failed_ratio': 0.5,
+              'failed_percent': 50.0,
+              'earned_percent': 50.0,
+              'failed_course_count': 3,
+              'total_course_count': 6,
+              'level': 'demotion_1_2',
+              'is_current_year': false,
+              'is_latest_graded_year': true,
+              'all_cleared_later': false,
+              'active_risk': true,
+            },
+          ],
+          'degree_gpa': <String, Object?>{
+            'current_gpa': 1.78,
+            'gpa_source': 'official',
+            'gpa_credits': 30.0,
+            'threshold': 2.0,
+            'below_threshold': true,
+            'safety_margin': -0.22,
+            'is_foreign_lang_major': false,
+            'cet4_score': 396.0,
+            'cet4_passed': false,
+            'cet4_exempt': false,
+            'redline_triggered': true,
+            'recovery_next_credits': 20.0,
+            'recovery_needed_gpa': 2.33,
+            'recovery_needs_retake': false,
+          },
+          'upcoming_makeups': <Object?>[
+            <String, Object?>{
+              'course_code': '0810101',
+              'course_name': '操作系统',
+              'exam_type': '补缓考',
+              'date': '2026-12-17',
+              'time': '09:00-11:00',
+              'room': '怀远楼 204',
+              'seat': '12',
+              'days_left': 3,
+              'upcoming': true,
+            },
+          ],
+          'uncleared_failures': <Object?>[
+            <String, Object?>{
+              'course_code': '0810101',
+              'base_code': '0810101',
+              'course_name': '操作系统',
+              'category': '专业必修课',
+              'credits': 4.0,
+              'latest_semester': '2025-2026 2',
+              'latest_score': '46',
+              'fail_count': 1,
+              'is_compulsory': true,
+              'retake_policy': 'must_retake',
+            },
+          ],
+          'uncleared_count': 5,
+          'uncleared_credits': 16.0,
+          'uncleared_compulsory_count': 4,
+          'uncleared_compulsory_credits': 14.0,
+          'cleared_history_count': 0,
+          'retake_limit_per_term': 4,
+          'retake_limit_exceeded': true,
+          'fingerprint': 'abc123',
+        };
+
+        final storage = FakePortalStorage()..auth = 'tok_warn';
+        final mockHttp = MockClient((request) async {
+          if (request.url.path == '/api/dashboard') {
+            return _jsonResponse(dashPayload);
+          }
+          return _jsonResponse(<String, Object?>{}, status: 404);
+        });
+
+        final ctrl = PortalController(
+          storage: storage,
+          apiClient: PortalApiClient(
+            baseUrl: 'http://127.0.0.1:18580',
+            httpClient: mockHttp,
+          ),
+        );
+        await ctrl.init();
+
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              theme: BegiNingTheme.light(),
+              home: HomeShell(ctrl: ctrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('● 高危红线预警'), findsOneWidget);
+        expect(find.text('2025-2026 学年触及降级试读红线（未过 50.0%）'), findsOneWidget);
+
+        await tester.tap(find.text('● 高危红线预警'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('宁大学业预警与待办'), findsOneWidget);
+        expect(find.text('待考补缓考日程'), findsOneWidget);
+        expect(find.text('学位绩点 2.0 红线核对'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pumpAndSettle();
+
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'Healthy academic warning stays silent on Overview and shows self-check bar in Grades',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dashPayload = _buildSampleDashboardPayload();
+        dashPayload['academic_warning'] = <String, Object?>{
+          'status': 'ok',
+          'has_alert': false,
+          'redline_count': 0,
+          'todo_count': 0,
+          'graded_course_count': 8,
+          'alerts': <Object?>[],
+          'yearly_risks': <Object?>[],
+          'degree_gpa': <String, Object?>{
+            'current_gpa': 3.62,
+            'gpa_source': 'official',
+            'gpa_credits': 24.0,
+            'threshold': 2.0,
+            'below_threshold': false,
+            'safety_margin': 1.62,
+          },
+          'upcoming_makeups': <Object?>[],
+          'uncleared_failures': <Object?>[],
+          'cleared_history_count': 1,
+          'fingerprint': 'ok123',
+        };
+
+        final storage = FakePortalStorage()..auth = 'tok_ok';
+        final mockHttp = MockClient((request) async {
+          if (request.url.path == '/api/dashboard') {
+            return _jsonResponse(dashPayload);
+          }
+          return _jsonResponse(<String, Object?>{}, status: 404);
+        });
+
+        final ctrl = PortalController(
+          storage: storage,
+          apiClient: PortalApiClient(
+            baseUrl: 'http://127.0.0.1:18580',
+            httpClient: mockHttp,
+          ),
+        );
+        await ctrl.init();
+
+        await tester.pumpWidget(
+          ListenableBuilder(
+            listenable: ctrl,
+            builder: (context, _) => MaterialApp(
+              theme: BegiNingTheme.light(),
+              home: HomeShell(ctrl: ctrl),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Overview stays quiet when healthy
+        expect(find.text('● 高危红线预警'), findsNothing);
+        expect(find.text('▲ 紧急学业待办'), findsNothing);
+
+        // Grades -> Official shows green self-check bar
+        ctrl.setTab(3);
+        await tester.pumpAndSettle();
+        expect(find.text('✓ 学业预警自查：正常（零红线预警）'), findsOneWidget);
 
         ctrl.dispose();
       },

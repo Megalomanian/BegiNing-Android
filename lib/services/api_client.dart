@@ -99,6 +99,47 @@ class PortalApiClient {
     return map['ok'] == true;
   }
 
+  /// Queries `GET /api/app/version` for the latest Android release metadata.
+  /// Returns `null` when the backend has not enabled this endpoint (HTTP 404/204).
+  Future<AppUpdateInfo?> fetchAppUpdate({
+    required String currentVersion,
+    required int currentBuild,
+  }) async {
+    final resp = await _client
+        .get(
+          _uri('/api/app/version', {
+            'platform': 'android',
+            'version': currentVersion,
+            'build': '$currentBuild',
+          }),
+          headers: const <String, String>{'Accept': 'application/json'},
+        )
+        .timeout(AppConfig.connectTimeout);
+    if (resp.statusCode == 404 || resp.statusCode == 204) {
+      return null;
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException(
+        message: 'Update check failed (HTTP ${resp.statusCode})',
+        statusCode: resp.statusCode,
+      );
+    }
+    final map = _decodeMap(resp.body);
+    if (map['ok'] == false) {
+      final detail = map['detail']?.toString();
+      if (detail != null && detail.isNotEmpty) {
+        throw ApiException(message: detail, statusCode: resp.statusCode);
+      }
+      return null;
+    }
+    final nested = map['update'] ?? map['app_update'];
+    final target = nested is Map<Object?, Object?>
+        ? nested.map((k, v) => MapEntry(k.toString(), v))
+        : map;
+    final parsed = AppUpdateInfo.fromJson(target);
+    return parsed.isValid ? parsed : null;
+  }
+
   Future<bool> precheckFastAttach(String studentId) async {
     final sid = studentId.trim();
     if (sid.length < 5) return false;

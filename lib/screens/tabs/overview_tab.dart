@@ -10,6 +10,7 @@ import '../../state/portal_controller.dart';
 import '../../widgets/account_sheet.dart';
 import '../../widgets/common_ui.dart';
 import '../../widgets/trend_chart.dart';
+import '../../widgets/warning_sheet.dart';
 
 class OverviewTab extends StatelessWidget {
   const OverviewTab({super.key, required this.ctrl});
@@ -161,6 +162,10 @@ class OverviewTab extends StatelessWidget {
               ),
             ],
           ),
+          if (d.academicWarning != null && d.academicWarning!.hasAlert) ...[
+            const SizedBox(height: 12),
+            AcademicWarningOverviewCard(ctrl: ctrl, report: d.academicWarning!),
+          ],
           if (d.ranking.available) ...[
             const SizedBox(height: 12),
             _OverviewRankCard(ctrl: ctrl, ranking: d.ranking),

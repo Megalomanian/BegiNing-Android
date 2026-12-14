@@ -1,0 +1,6 @@
+# Copy this file to `android/key.properties` (already gitignored) for signed Release APKs.
+# NEVER commit real passwords or `.jks` keystores into git.
+storePassword=CHANGE_ME_STORE_PASSWORD
+keyPassword=CHANGE_ME_KEY_PASSWORD
+keyAlias=begining_release
+storeFile=upload-keystore.jks

@@ -44,8 +44,11 @@
   - 首次登录人工输入图形验证码，若服务端已有活跃上游会话，自动提示绿色**免验证码共享接入**横幅。
   - 原生解析 `POST /api/sync/stream` SSE 事件流，实时展示教务抓取百分比与分阶段状态；遇弱网反代缓冲时自动无感回退 `POST /api/sync`。
 - **离线快照秒开**：课表、考试日程、成绩明细与选修核对快照缓存于本地，冷启动毫秒级渲染，无网亦可随时查看课表与考场。
+- **服务端动态公告与轻量级版本更新**：
+  - 原生解析看板下发的双语公告配置（支持顶栏 `✦` 胶囊常驻重看、`show_once` 单次防打扰自动弹窗与安全链接校验跳转）。
+  - 内置零新增权限应用版本检测（对接 `GET /api/app/version` 与看板内联 `app_update`，支持自动提醒、忽略版本、强制升级门槛及账号抽屉手动检测，拉起系统浏览器经国内 HTTPS 直链或 GitHub Releases 备用源下载覆盖安装），并预留工信部 APP ICP 备案号合规展示位。
 - **五大核心模块完整覆盖**：
-  1. **数据看板**：时段问候、核心绩点/学分 2×2 卡片、同专业保研名次速览、今日课程、双曲线（实线 GPA + 虚线均分）学期走势图。
+  1. **数据看板**：时段问候、学业预警与紧急待办提醒（触发时展示，正常静默）、核心绩点/学分 2×2 卡片、同专业保研名次速览、今日课程、双曲线（实线 GPA + 虚线均分）学期走势图。
   2. **课程表**：支持学期切换、`周课表 / 按日看` 双视图、左右滑动切周、横向周次胶囊与课程详情底栏抽屉。
   3. **考试日程**：期末 / 补缓考倒计时提醒、大学英语四六级历史成绩与校外考试报名记录。
   4. **成绩与排名（四合一交互面板）**：
@@ -79,35 +82,37 @@
 
 ```text
 BegiNing-Android/
-├── android/                  # Android 原生工程、最小权限 Manifest 与 HTTPS 网络安全策略
+├── android/                  # Android 原生工程、条件式正式签名配置、最小权限 Manifest 与 HTTPS 策略
 ├── assets/
 │   └── icon.png              # 应用图标资源
 ├── lib/
 │   ├── main.dart             # 应用入口与全局主题/状态挂载
 │   ├── core/
-│   │   ├── config.dart       # 后端地址安全白名单校验（仅允许 HTTPS 与本地回环调试）
+│   │   ├── config.dart       # 版本常量、安全白名单/外链校验（仅允许 HTTPS 与本地回环）与 ICP 备案配置
 │   │   ├── i18n.dart         # 中英双语文案字典
 │   │   └── theme.dart        # 暖色纸感浅色 / 曜石深色主题令牌与衬线排版样式
 │   ├── models/
-│   │   └── portal_models.dart # 空安全强类型数据模型（对齐 Go 服务端 JSON 契约）
+│   │   └── portal_models.dart # 空安全强类型数据模型（对齐 Go 服务端 JSON 契约、公告与更新模型）
 │   ├── services/
-│   │   ├── api_client.dart   # X-Portal-Token 鉴权客户端与 SSE 流式解析器
+│   │   ├── api_client.dart   # X-Portal-Token 鉴权客户端、版本检查与 SSE 流式解析器
 │   │   ├── study_abroad.dart # 留学多口径 GPA 转换与 UTF-8 BOM CSV 生成引擎
-│   │   └── token_store.dart  # Android Keystore 加密令牌存储与本地离线快照缓存
+│   │   └── token_store.dart  # Android Keystore 加密令牌存储、离线快照与忽略版本持久化
 │   ├── state/
-│   │   └── portal_controller.dart # 全局认证、流式同步、学期/周次与核对状态控制器
+│   │   └── portal_controller.dart # 全局认证、流式同步、学期/周次、核对与更新检查状态控制器
 │   ├── screens/
-│   │   ├── login_screen.dart # 登录、免密挂载、图形验证码与服务地址切换页
-│   │   ├── home_shell.dart   # 自定义顶栏、同步状态条与 4+1 动态底栏容器
+│   │   ├── login_screen.dart # 登录、免密挂载、图形验证码、更新提示与服务地址切换页
+│   │   ├── home_shell.dart   # 自定义顶栏（含公告胶囊）、同步状态条、弹窗调度与 4+1 动态底栏容器
 │   │   └── tabs/             # 看板 / 课表 / 考试 / 成绩与排名 / 24 级工商管理毕业选修
 │   └── widgets/
-│       ├── account_sheet.dart # 账号会话状态、重连验证与外观语言设置抽屉
-│       ├── common_ui.dart    # 通用卡片、徽章、进度条与服务连通测试弹窗
-│       └── trend_chart.dart  # Canvas 自定义双曲线虚实结合学期走势图
+│       ├── account_sheet.dart # 账号会话状态、重连验证、外观语言与手动检查更新抽屉
+│       ├── common_ui.dart    # 通用卡片、徽章、进度条、连通测试、公告/更新弹窗与 ICP 备案页脚
+│       ├── trend_chart.dart  # Canvas 自定义双曲线虚实结合学期走势图
+│       └── warning_sheet.dart # 宁大学业预警卡片、成绩页自检状态条与校规明细抽屉
 ├── test/
-│   └── widget_test.dart      # URL 校验、GPA 引擎、SSE 控制器与 390×844 窄屏全视图测试
+│   └── widget_test.dart      # URL/外链校验、版本一致性、更新流、GPA 引擎、SSE 与 390×844 窄屏测试
 ├── tool/
 │   └── security_audit.dart   # 代码安全与隐私专项静态审计脚本（兼容 VS Code Problem Matcher）
+├── AGENTS.md                 # AI Agent 与协作者架构不变量、安全红线及接口契约指南
 └── analysis_options.yaml     # 严格类型检查（strict-casts / strict-inference / strict-raw-types）
 ```
 

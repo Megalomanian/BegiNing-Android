@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../core/config.dart';
 import '../core/theme.dart';
 import '../services/api_client.dart';
 import '../state/portal_controller.dart';
@@ -41,6 +43,9 @@ class _AccountSheetBodyState extends State<_AccountSheetBody> {
   final _capCtrl = TextEditingController();
   bool _submitting = false;
   String? _errorMsg;
+  String? _updateNote;
+  bool _updateNoteIsError = false;
+  bool _updateShowDirectDownload = false;
 
   @override
   void dispose() {
@@ -78,6 +83,50 @@ class _AccountSheetBodyState extends State<_AccountSheetBody> {
       if (mounted) {
         setState(() => _submitting = false);
       }
+    }
+  }
+
+  Future<void> _handleCheckUpdate() async {
+    final ctrl = widget.ctrl;
+    setState(() {
+      _updateNote = null;
+      _updateNoteIsError = false;
+      _updateShowDirectDownload = false;
+    });
+    final res = await ctrl.checkForUpdates(manual: true);
+    if (!mounted) return;
+
+    switch (res.status) {
+      case UpdateCheckStatus.updateAvailable:
+        final info = res.update;
+        if (info != null) {
+          await showAppUpdateDialog(context, ctrl, info);
+        }
+      case UpdateCheckStatus.upToDate:
+        setState(() {
+          _updateNote =
+              '✓ ${ctrl.t('sheet.upToDate', {'v': ctrl.currentAppVersion})}';
+          _updateNoteIsError = false;
+          _updateShowDirectDownload = false;
+        });
+      case UpdateCheckStatus.unsupported:
+        setState(() {
+          _updateNote = ctrl.t('sheet.updateUnsupported');
+          _updateNoteIsError = false;
+          _updateShowDirectDownload = true;
+        });
+      case UpdateCheckStatus.error:
+        if (ctrl.availableUpdate != null) {
+          await showAppUpdateDialog(context, ctrl, ctrl.availableUpdate!);
+          return;
+        }
+        setState(() {
+          _updateNote = ctrl.t('update.checkFailed', {
+            'err': res.errorMessage ?? 'Network error',
+          });
+          _updateNoteIsError = true;
+          _updateShowDirectDownload = true;
+        });
     }
   }
 
@@ -391,6 +440,126 @@ class _AccountSheetBodyState extends State<_AccountSheetBody> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => showServerConfigDialog(context, ctrl),
                 ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.system_update_outlined, size: 20),
+                  title: Text(
+                    ctrl.t('sheet.update'),
+                    style: const TextStyle(fontSize: 13.5),
+                  ),
+                  subtitle: Text(
+                    ctrl.checkingUpdate
+                        ? ctrl.t('sheet.checkingUpdate')
+                        : ctrl.availableUpdate != null
+                        ? ctrl.t('sheet.newVerAvail', {
+                            'cur': ctrl.currentAppVersion,
+                            'latest': ctrl.availableUpdate!.displayVersion,
+                          })
+                        : ctrl.t('sheet.currentVer', {
+                            'v': ctrl.currentAppVersion,
+                            'b': ctrl.currentAppBuild,
+                          }),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: ctrl.availableUpdate != null
+                          ? BegiNingColors.accent
+                          : context.textMuted,
+                      fontWeight: ctrl.availableUpdate != null
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  trailing: ctrl.checkingUpdate
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : ctrl.availableUpdate != null
+                      ? const ScoreBadge(
+                          text: 'NEW',
+                          tone: BadgeTone.mid,
+                          fontSize: 11,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                        )
+                      : const Icon(Icons.chevron_right),
+                  onTap: ctrl.checkingUpdate ? null : _handleCheckUpdate,
+                ),
+                if (_updateNote != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: _updateNoteIsError
+                          ? context.dangerBgColor
+                          : context.subtleColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: _updateNoteIsError
+                            ? context.dangerColor.withValues(alpha: 0.25)
+                            : context.borderColor,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _updateNote!,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: _updateNoteIsError
+                                  ? context.dangerColor
+                                  : context.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (_updateShowDirectDownload) ...[
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: () {
+                              final uri = AppConfig.resolveSafeExternalUri(
+                                AppConfig.defaultApkDownloadPath,
+                                ctrl.serverUrl,
+                              );
+                              if (uri != null) {
+                                unawaited(
+                                  launchUrl(
+                                    uri,
+                                    mode: LaunchMode.externalApplication,
+                                  ),
+                                );
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: BegiNingColors.accent,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              ctrl.t('sheet.openDownload'),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 SizedBox(
                   height: 40,

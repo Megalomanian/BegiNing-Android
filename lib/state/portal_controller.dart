@@ -12,13 +12,35 @@ import '../services/token_store.dart';
 
 enum AuthBootState { loading, loggedOut, authenticated }
 
+enum UpdateCheckStatus { updateAvailable, upToDate, unsupported, error }
+
+class AppUpdateCheckResult {
+  const AppUpdateCheckResult({
+    required this.status,
+    this.update,
+    this.errorMessage,
+  });
+
+  final UpdateCheckStatus status;
+  final AppUpdateInfo? update;
+  final String? errorMessage;
+}
+
 class PortalController extends ChangeNotifier {
-  PortalController({PortalStorage? storage, PortalApiClient? apiClient})
-    : _storage = storage ?? PortalStorage(),
-      _api = apiClient ?? PortalApiClient(baseUrl: AppConfig.defaultServerUrl);
+  PortalController({
+    PortalStorage? storage,
+    PortalApiClient? apiClient,
+    String? appVersion,
+    int? appBuildNumber,
+  }) : _storage = storage ?? PortalStorage(),
+       _api = apiClient ?? PortalApiClient(baseUrl: AppConfig.defaultServerUrl),
+       currentAppVersion = appVersion ?? AppConfig.appVersion,
+       currentAppBuild = appBuildNumber ?? AppConfig.appBuildNumber;
 
   final PortalStorage _storage;
   final PortalApiClient _api;
+  final String currentAppVersion;
+  final int currentAppBuild;
 
   AuthBootState bootState = AuthBootState.loading;
   String serverUrl = AppConfig.defaultServerUrl;
@@ -29,6 +51,9 @@ class PortalController extends ChangeNotifier {
   String? _portalAuth;
   DashboardData? dashboard;
   PromoAnnouncement? pendingAutoAnnouncement;
+  AppUpdateInfo? availableUpdate;
+  AppUpdateInfo? pendingAutoUpdate;
+  bool checkingUpdate = false;
 
   // Login & CAPTCHA state
   String challengeId = '';
@@ -106,6 +131,7 @@ class PortalController extends ChangeNotifier {
       bootState = AuthBootState.loggedOut;
       notifyListeners();
       unawaited(prepareLogin(lastStudentId));
+      unawaited(checkForUpdates(manual: false));
       return;
     }
 
@@ -114,6 +140,9 @@ class PortalController extends ChangeNotifier {
       await _applyDashboard(fresh, persistCache: true);
       bootState = AuthBootState.authenticated;
       notifyListeners();
+      if (fresh.appUpdate == null) {
+        unawaited(checkForUpdates(manual: false));
+      }
     } on ApiException catch (e) {
       if (e.statusCode == 401) {
         await _clearAuthOnly();
@@ -160,7 +189,9 @@ class PortalController extends ChangeNotifier {
         electiveAudit: data.electiveAudit,
         electiveCatalog: data.electiveCatalog,
         ba24Audit: data.ba24Audit,
+        academicWarning: data.academicWarning,
         announcement: data.announcement,
+        appUpdate: data.appUpdate,
       );
     }
     dashboard = adjusted;
@@ -176,6 +207,12 @@ class PortalController extends ChangeNotifier {
         pendingAutoAnnouncement = alreadySeen ? null : ann;
       } else {
         pendingAutoAnnouncement = null;
+      }
+      if (adjusted.appUpdate != null) {
+        await _evaluateUpdateCandidate(
+          adjusted.appUpdate!,
+          allowAutoPopup: true,
+        );
       }
     }
     if (selectedSemester.isEmpty) {
@@ -425,7 +462,9 @@ class PortalController extends ChangeNotifier {
         electiveAudit: d.electiveAudit,
         electiveCatalog: d.electiveCatalog,
         ba24Audit: d.ba24Audit,
+        academicWarning: d.academicWarning,
         announcement: d.announcement,
+        appUpdate: d.appUpdate,
       );
       selectedWeek = tt.currentWeek ?? 1;
       notifyListeners();
@@ -461,7 +500,9 @@ class PortalController extends ChangeNotifier {
         electiveAudit: d.electiveAudit,
         electiveCatalog: d.electiveCatalog,
         ba24Audit: d.ba24Audit,
+        academicWarning: d.academicWarning,
         announcement: d.announcement,
+        appUpdate: d.appUpdate,
       );
       selectedWeek = tt.currentWeek ?? 1;
     } finally {
@@ -520,6 +561,8 @@ class PortalController extends ChangeNotifier {
     final normalized = AppConfig.normalizeServerUrl(url);
     serverUrl = normalized;
     _api.updateBaseUrl(normalized);
+    availableUpdate = null;
+    pendingAutoUpdate = null;
     await _storage.writeServerUrl(normalized);
     notifyListeners();
   }
@@ -615,6 +658,98 @@ class PortalController extends ChangeNotifier {
     pendingAutoAnnouncement = null;
     if (ann.showOnce && ann.id.isNotEmpty) {
       await _storage.markPromoSeen(ann.id);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _evaluateUpdateCandidate(
+    AppUpdateInfo info, {
+    required bool allowAutoPopup,
+  }) async {
+    final hasUpdate = info.hasUpdateFor(
+      currentBuild: currentAppBuild,
+      currentVersion: currentAppVersion,
+    );
+    if (!hasUpdate) {
+      availableUpdate = null;
+      pendingAutoUpdate = null;
+      return;
+    }
+    availableUpdate = info;
+    if (!allowAutoPopup) return;
+
+    final forced = info.isForceRequiredFor(
+      currentBuild: currentAppBuild,
+      currentVersion: currentAppVersion,
+    );
+    if (forced) {
+      pendingAutoUpdate = info;
+      return;
+    }
+    final ignored = await _storage.readIgnoredUpdateVersion();
+    if (ignored != info.versionKey) {
+      pendingAutoUpdate = info;
+    }
+  }
+
+  Future<AppUpdateCheckResult> checkForUpdates({bool manual = true}) async {
+    if (checkingUpdate) {
+      final current = availableUpdate;
+      return current != null
+          ? AppUpdateCheckResult(
+              status: UpdateCheckStatus.updateAvailable,
+              update: current,
+            )
+          : const AppUpdateCheckResult(status: UpdateCheckStatus.upToDate);
+    }
+    checkingUpdate = true;
+    notifyListeners();
+
+    try {
+      final fetched = await _api.fetchAppUpdate(
+        currentVersion: currentAppVersion,
+        currentBuild: currentAppBuild,
+      );
+      final candidate = fetched ?? dashboard?.appUpdate;
+      if (candidate == null) {
+        return const AppUpdateCheckResult(
+          status: UpdateCheckStatus.unsupported,
+        );
+      }
+      await _evaluateUpdateCandidate(candidate, allowAutoPopup: !manual);
+      if (availableUpdate != null) {
+        return AppUpdateCheckResult(
+          status: UpdateCheckStatus.updateAvailable,
+          update: availableUpdate,
+        );
+      }
+      return const AppUpdateCheckResult(status: UpdateCheckStatus.upToDate);
+    } on ApiException catch (e) {
+      return AppUpdateCheckResult(
+        status: UpdateCheckStatus.error,
+        errorMessage: e.message,
+      );
+    } on Object catch (e) {
+      return AppUpdateCheckResult(
+        status: UpdateCheckStatus.error,
+        errorMessage: e.toString(),
+      );
+    } finally {
+      checkingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  void dismissPendingUpdate() {
+    if (pendingAutoUpdate == null) return;
+    pendingAutoUpdate = null;
+    notifyListeners();
+  }
+
+  Future<void> ignoreUpdateVersion(AppUpdateInfo info) async {
+    pendingAutoUpdate = null;
+    if (info.versionKey.isNotEmpty) {
+      await _storage.writeIgnoredUpdateVersion(info.versionKey);
     }
     notifyListeners();
   }

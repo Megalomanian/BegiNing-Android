@@ -14,6 +14,7 @@ import '../../state/portal_controller.dart';
 import '../../widgets/account_sheet.dart';
 import '../../widgets/common_ui.dart';
 import '../../widgets/trend_chart.dart';
+import '../../widgets/warning_sheet.dart';
 
 class GradesTab extends StatelessWidget {
   const GradesTab({super.key, required this.ctrl});
@@ -490,6 +491,10 @@ class GradesTab extends StatelessWidget {
             ],
           ),
         ),
+        if (d.academicWarning != null && d.academicWarning!.isDisplayable) ...[
+          const SizedBox(height: 10),
+          AcademicWarningStatusBar(ctrl: ctrl, report: d.academicWarning!),
+        ],
         const SizedBox(height: 12),
         AppCard(
           child: Column(

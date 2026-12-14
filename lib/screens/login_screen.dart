@@ -25,6 +25,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePwd = true;
   bool _submitting = false;
   String? _errorMsg;
+  String? _updatePopupInFlightKey;
 
   @override
   void initState() {
@@ -140,6 +141,15 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final ctrl = widget.ctrl;
     final usingFast = ctrl.fastAttachAvailable && !ctrl.forceManualCaptcha;
+    final pendingUpdate = ctrl.pendingAutoUpdate;
+    if (pendingUpdate != null &&
+        _updatePopupInFlightKey != pendingUpdate.versionKey) {
+      _updatePopupInFlightKey = pendingUpdate.versionKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(showAppUpdateDialog(context, ctrl, pendingUpdate));
+      });
+    }
 
     return Scaffold(
       body: SafeArea(

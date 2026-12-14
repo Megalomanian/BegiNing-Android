@@ -1016,6 +1016,399 @@ class PromoAnnouncement {
   }
 }
 
+class AppUpdateInfo {
+  const AppUpdateInfo({
+    required this.latestVersion,
+    required this.latestBuild,
+    required this.minSupportedBuild,
+    required this.forceUpdate,
+    required this.downloadUrl,
+    required this.fallbackUrl,
+    required this.changelogZh,
+    required this.changelogEn,
+    required this.publishedAt,
+    required this.sha256,
+  });
+
+  final String latestVersion;
+  final int latestBuild;
+  final int minSupportedBuild;
+  final bool forceUpdate;
+  final String downloadUrl;
+  final String fallbackUrl;
+  final String changelogZh;
+  final String changelogEn;
+  final String publishedAt;
+  final String sha256;
+
+  bool get isValid => latestBuild > 0 || latestVersion.trim().isNotEmpty;
+
+  String get versionKey {
+    final ver = latestVersion.trim();
+    if (latestBuild > 0) {
+      return ver.isNotEmpty ? '$ver+$latestBuild' : '+$latestBuild';
+    }
+    return ver;
+  }
+
+  String get displayVersion {
+    final ver = latestVersion.trim();
+    if (ver.isEmpty) return 'Build $latestBuild';
+    return ver.startsWith('v') || ver.startsWith('V') ? ver : 'v$ver';
+  }
+
+  bool hasUpdateFor({
+    required int currentBuild,
+    required String currentVersion,
+  }) {
+    if (latestBuild > 0) {
+      return latestBuild > currentBuild;
+    }
+    if (latestVersion.trim().isNotEmpty) {
+      return compareSemver(latestVersion, currentVersion) > 0;
+    }
+    return false;
+  }
+
+  bool isForceRequiredFor({
+    required int currentBuild,
+    required String currentVersion,
+  }) {
+    if (!hasUpdateFor(
+      currentBuild: currentBuild,
+      currentVersion: currentVersion,
+    )) {
+      return false;
+    }
+    return forceUpdate ||
+        (minSupportedBuild > 0 && currentBuild < minSupportedBuild);
+  }
+
+  static int compareSemver(String rawA, String rawB) {
+    List<int> parse(String raw) {
+      var cleaned = raw.trim();
+      if (cleaned.startsWith('v') || cleaned.startsWith('V')) {
+        cleaned = cleaned.substring(1);
+      }
+      final core = cleaned.split(RegExp(r'[-+]')).first;
+      return core.split('.').map((p) => int.tryParse(p.trim()) ?? 0).toList();
+    }
+
+    final a = parse(rawA);
+    final b = parse(rawB);
+    final len = a.length > b.length ? a.length : b.length;
+    for (var i = 0; i < len; i++) {
+      final av = i < a.length ? a[i] : 0;
+      final bv = i < b.length ? b[i] : 0;
+      if (av != bv) return av.compareTo(bv);
+    }
+    return 0;
+  }
+
+  factory AppUpdateInfo.fromJson(Map<String, Object?> json) {
+    final verRaw = _asString(json['latest_version']);
+    final fallbackVer = _asString(json['version']);
+    final build = _asInt(
+      json['latest_build'] ?? json['build_number'] ?? json['version_code'],
+    );
+    final dl = _asString(json['download_url']);
+    final apkDl = _asString(json['apk_url']);
+    final fb = _asString(json['fallback_url']);
+    final relFb = _asString(json['releases_url']);
+    final zh = _asString(json['changelog_zh']);
+    final notesZh = _asString(json['notes_zh']);
+    final commonNotes = _asString(json['changelog']);
+    final en = _asString(json['changelog_en']);
+    final notesEn = _asString(json['notes_en']);
+
+    return AppUpdateInfo(
+      latestVersion: verRaw.isNotEmpty ? verRaw : fallbackVer,
+      latestBuild: build,
+      minSupportedBuild: _asInt(json['min_supported_build']),
+      forceUpdate: _asBool(json['force'] ?? json['force_update']),
+      downloadUrl: dl.isNotEmpty ? dl : apkDl,
+      fallbackUrl: fb.isNotEmpty ? fb : relFb,
+      changelogZh: zh.isNotEmpty
+          ? zh
+          : (notesZh.isNotEmpty ? notesZh : commonNotes),
+      changelogEn: en.isNotEmpty ? en : notesEn,
+      publishedAt: _asString(json['published_at']),
+      sha256: _asString(json['sha256']),
+    );
+  }
+}
+
+class AcademicAlertItem {
+  const AcademicAlertItem({
+    required this.code,
+    required this.severity,
+    required this.category,
+    required this.titleZh,
+    required this.titleEn,
+    required this.summaryZh,
+    required this.summaryEn,
+    required this.ruleRefZh,
+    required this.ruleRefEn,
+  });
+
+  final String code;
+  final String severity; // 'critical' | 'urgent'
+  final String category; // 'redline' | 'todo'
+  final String titleZh;
+  final String titleEn;
+  final String summaryZh;
+  final String summaryEn;
+  final String ruleRefZh;
+  final String ruleRefEn;
+
+  String title(String lang) =>
+      lang == 'en' && titleEn.isNotEmpty ? titleEn : titleZh;
+
+  String summary(String lang) =>
+      lang == 'en' && summaryEn.isNotEmpty ? summaryEn : summaryZh;
+
+  String ruleRef(String lang) =>
+      lang == 'en' && ruleRefEn.isNotEmpty ? ruleRefEn : ruleRefZh;
+
+  factory AcademicAlertItem.fromJson(Map<String, Object?> json) {
+    return AcademicAlertItem(
+      code: _asString(json['code']),
+      severity: _asString(json['severity'], 'urgent'),
+      category: _asString(json['category'], 'todo'),
+      titleZh: _asString(json['title_zh']),
+      titleEn: _asString(json['title_en']),
+      summaryZh: _asString(json['summary_zh']),
+      summaryEn: _asString(json['summary_en']),
+      ruleRefZh: _asString(json['rule_ref_zh']),
+      ruleRefEn: _asString(json['rule_ref_en']),
+    );
+  }
+}
+
+class YearCreditRisk {
+  const YearCreditRisk({
+    required this.schoolYear,
+    required this.attemptedCredits,
+    required this.earnedCredits,
+    required this.failedCredits,
+    required this.failedRatio,
+    required this.failedPercent,
+    required this.earnedPercent,
+    required this.failedCourseCount,
+    required this.totalCourseCount,
+    required this.level,
+    required this.isCurrentYear,
+    required this.isLatestGradedYear,
+    required this.allClearedLater,
+    required this.activeRisk,
+  });
+
+  final String schoolYear;
+  final double attemptedCredits;
+  final double earnedCredits;
+  final double failedCredits;
+  final double failedRatio;
+  final double failedPercent;
+  final double earnedPercent;
+  final int failedCourseCount;
+  final int totalCourseCount;
+  final String level; // 'none' | 'warning_1_3' | 'demotion_1_2'
+  final bool isCurrentYear;
+  final bool isLatestGradedYear;
+  final bool allClearedLater;
+  final bool activeRisk;
+
+  factory YearCreditRisk.fromJson(Map<String, Object?> json) {
+    return YearCreditRisk(
+      schoolYear: _asString(json['school_year']),
+      attemptedCredits: _asDouble(json['attempted_credits']),
+      earnedCredits: _asDouble(json['earned_credits']),
+      failedCredits: _asDouble(json['failed_credits']),
+      failedRatio: _asDouble(json['failed_ratio']),
+      failedPercent: _asDouble(json['failed_percent']),
+      earnedPercent: _asDouble(json['earned_percent']),
+      failedCourseCount: _asInt(json['failed_course_count']),
+      totalCourseCount: _asInt(json['total_course_count']),
+      level: _asString(json['level'], 'none'),
+      isCurrentYear: _asBool(json['is_current_year']),
+      isLatestGradedYear: _asBool(json['is_latest_graded_year']),
+      allClearedLater: _asBool(json['all_cleared_later']),
+      activeRisk: _asBool(json['active_risk']),
+    );
+  }
+}
+
+class DegreeGpaCheck {
+  const DegreeGpaCheck({
+    this.currentGpa,
+    required this.gpaSource,
+    required this.gpaCredits,
+    required this.threshold,
+    required this.belowThreshold,
+    this.safetyMargin,
+    required this.isForeignLangMajor,
+    this.cet4Score,
+    required this.cet4Passed,
+    required this.cet4Exempt,
+    required this.redlineTriggered,
+    required this.recoveryNextCredits,
+    this.recoveryNeededGpa,
+    required this.recoveryNeedsRetake,
+  });
+
+  final double? currentGpa;
+  final String gpaSource;
+  final double gpaCredits;
+  final double threshold;
+  final bool belowThreshold;
+  final double? safetyMargin;
+  final bool isForeignLangMajor;
+  final double? cet4Score;
+  final bool cet4Passed;
+  final bool cet4Exempt;
+  final bool redlineTriggered;
+  final double recoveryNextCredits;
+  final double? recoveryNeededGpa;
+  final bool recoveryNeedsRetake;
+
+  factory DegreeGpaCheck.fromJson(Map<String, Object?> json) {
+    return DegreeGpaCheck(
+      currentGpa: _asNullableDouble(json['current_gpa']),
+      gpaSource: _asString(json['gpa_source'], 'none'),
+      gpaCredits: _asDouble(json['gpa_credits']),
+      threshold: _asDouble(json['threshold'], 2.0),
+      belowThreshold: _asBool(json['below_threshold']),
+      safetyMargin: _asNullableDouble(json['safety_margin']),
+      isForeignLangMajor: _asBool(json['is_foreign_lang_major']),
+      cet4Score: _asNullableDouble(json['cet4_score']),
+      cet4Passed: _asBool(json['cet4_passed']),
+      cet4Exempt: _asBool(json['cet4_exempt']),
+      redlineTriggered: _asBool(json['redline_triggered']),
+      recoveryNextCredits: _asDouble(json['recovery_next_credits']),
+      recoveryNeededGpa: _asNullableDouble(json['recovery_needed_gpa']),
+      recoveryNeedsRetake: _asBool(json['recovery_needs_retake']),
+    );
+  }
+}
+
+class UnclearedFailedCourse {
+  const UnclearedFailedCourse({
+    required this.courseCode,
+    required this.baseCode,
+    required this.courseName,
+    required this.category,
+    required this.credits,
+    required this.latestSemester,
+    required this.latestScore,
+    required this.failCount,
+    required this.isCompulsory,
+    required this.retakePolicy,
+  });
+
+  final String courseCode;
+  final String baseCode;
+  final String courseName;
+  final String category;
+  final double credits;
+  final String latestSemester;
+  final String latestScore;
+  final int failCount;
+  final bool isCompulsory;
+  final String retakePolicy;
+
+  factory UnclearedFailedCourse.fromJson(Map<String, Object?> json) {
+    return UnclearedFailedCourse(
+      courseCode: _asString(json['course_code']),
+      baseCode: _asString(json['base_code']),
+      courseName: _asString(json['course_name']),
+      category: _asString(json['category']),
+      credits: _asDouble(json['credits']),
+      latestSemester: _asString(json['latest_semester']),
+      latestScore: _asString(json['latest_score']),
+      failCount: _asInt(json['fail_count']),
+      isCompulsory: _asBool(json['is_compulsory']),
+      retakePolicy: _asString(json['retake_policy'], 'retake_or_reselect'),
+    );
+  }
+}
+
+class AcademicWarningReport {
+  const AcademicWarningReport({
+    required this.status,
+    required this.hasAlert,
+    required this.redlineCount,
+    required this.todoCount,
+    required this.gradedCourseCount,
+    required this.alerts,
+    required this.yearlyRisks,
+    required this.degreeGpa,
+    required this.upcomingMakeups,
+    required this.unclearedFailures,
+    required this.unclearedCount,
+    required this.unclearedCredits,
+    required this.unclearedCompulsoryCount,
+    required this.unclearedCompulsoryCredits,
+    required this.clearedHistoryCount,
+    required this.retakeLimitPerTerm,
+    required this.retakeLimitExceeded,
+    required this.fingerprint,
+  });
+
+  final String status; // 'insufficient_data' | 'ok' | 'urgent' | 'critical'
+  final bool hasAlert;
+  final int redlineCount;
+  final int todoCount;
+  final int gradedCourseCount;
+  final List<AcademicAlertItem> alerts;
+  final List<YearCreditRisk> yearlyRisks;
+  final DegreeGpaCheck degreeGpa;
+  final List<ExamItem> upcomingMakeups;
+  final List<UnclearedFailedCourse> unclearedFailures;
+  final int unclearedCount;
+  final double unclearedCredits;
+  final int unclearedCompulsoryCount;
+  final double unclearedCompulsoryCredits;
+  final int clearedHistoryCount;
+  final int retakeLimitPerTerm;
+  final bool retakeLimitExceeded;
+  final String fingerprint;
+
+  bool get isDisplayable => status.isNotEmpty && status != 'insufficient_data';
+
+  factory AcademicWarningReport.fromJson(Map<String, Object?> json) {
+    return AcademicWarningReport(
+      status: _asString(json['status'], 'insufficient_data'),
+      hasAlert: _asBool(json['has_alert']),
+      redlineCount: _asInt(json['redline_count']),
+      todoCount: _asInt(json['todo_count']),
+      gradedCourseCount: _asInt(json['graded_course_count']),
+      alerts: _asList(json['alerts'])
+          .map((e) => AcademicAlertItem.fromJson(_asMap(e)))
+          .toList(),
+      yearlyRisks: _asList(json['yearly_risks'])
+          .map((e) => YearCreditRisk.fromJson(_asMap(e)))
+          .toList(),
+      degreeGpa: DegreeGpaCheck.fromJson(_asMap(json['degree_gpa'])),
+      upcomingMakeups: _asList(json['upcoming_makeups'])
+          .map((e) => ExamItem.fromJson(_asMap(e)))
+          .toList(),
+      unclearedFailures: _asList(json['uncleared_failures'])
+          .map((e) => UnclearedFailedCourse.fromJson(_asMap(e)))
+          .toList(),
+      unclearedCount: _asInt(json['uncleared_count']),
+      unclearedCredits: _asDouble(json['uncleared_credits']),
+      unclearedCompulsoryCount: _asInt(json['uncleared_compulsory_count']),
+      unclearedCompulsoryCredits: _asDouble(
+        json['uncleared_compulsory_credits'],
+      ),
+      clearedHistoryCount: _asInt(json['cleared_history_count']),
+      retakeLimitPerTerm: _asInt(json['retake_limit_per_term'], 4),
+      retakeLimitExceeded: _asBool(json['retake_limit_exceeded']),
+      fingerprint: _asString(json['fingerprint']),
+    );
+  }
+}
+
 class DashboardData {
   const DashboardData({
     required this.rawJson,
@@ -1032,7 +1425,9 @@ class DashboardData {
     required this.electiveAudit,
     required this.electiveCatalog,
     this.ba24Audit,
+    this.academicWarning,
     this.announcement,
+    this.appUpdate,
   });
 
   final Map<String, Object?> rawJson;
@@ -1049,7 +1444,9 @@ class DashboardData {
   final ElectiveAudit electiveAudit;
   final List<ElectiveCatalogItem> electiveCatalog;
   final BA24Audit? ba24Audit;
+  final AcademicWarningReport? academicWarning;
   final PromoAnnouncement? announcement;
+  final AppUpdateInfo? appUpdate;
 
   factory DashboardData.fromJson(Map<String, Object?> json) {
     final ttBySemRaw = _asMap(json['timetables_by_sem']);
@@ -1061,6 +1458,11 @@ class DashboardData {
     final ba24Raw = json['ba24_audit'];
     final ba24 = ba24Raw is Map ? BA24Audit.fromJson(_asMap(ba24Raw)) : null;
 
+    final warnRaw = json['academic_warning'];
+    final warn = warnRaw is Map
+        ? AcademicWarningReport.fromJson(_asMap(warnRaw))
+        : null;
+
     final annRaw = json['announcement'];
     final annParsed = annRaw is Map
         ? PromoAnnouncement.fromJson(_asMap(annRaw))
@@ -1068,6 +1470,12 @@ class DashboardData {
     final ann = (annParsed != null && annParsed.isRenderable)
         ? annParsed
         : null;
+
+    final updRaw = json['app_update'];
+    final updParsed = updRaw is Map
+        ? AppUpdateInfo.fromJson(_asMap(updRaw))
+        : null;
+    final upd = (updParsed != null && updParsed.isValid) ? updParsed : null;
 
     return DashboardData(
       rawJson: json,
@@ -1090,7 +1498,9 @@ class DashboardData {
           .map((e) => ElectiveCatalogItem.fromJson(_asMap(e)))
           .toList(),
       ba24Audit: ba24,
+      academicWarning: warn,
       announcement: ann,
+      appUpdate: upd,
     );
   }
 }

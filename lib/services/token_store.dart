@@ -15,6 +15,7 @@ class PortalStorage {
   static const String _kThemePrefKey = 'nxu_theme_pref';
   static const String _kLastSidKey = 'nxu_last_sid';
   static const String _kDashCacheKey = 'nxu_dashboard_cache_v4';
+  static const String _kIgnoredUpdateKey = 'nxu_update_ignored_v1';
 
   final FlutterSecureStorage _secure;
 
@@ -142,5 +143,15 @@ class PortalStorage {
     if (promoId.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('nxu_promo_seen_$promoId', true);
+  }
+
+  Future<String> readIgnoredUpdateVersion() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kIgnoredUpdateKey) ?? '';
+  }
+
+  Future<void> writeIgnoredUpdateVersion(String versionKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kIgnoredUpdateKey, versionKey);
   }
 }

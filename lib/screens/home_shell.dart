@@ -29,6 +29,7 @@ class _HomeShellState extends State<HomeShell>
     duration: const Duration(milliseconds: 900),
   );
   String? _autoPopupInFlightId;
+  String? _updatePopupInFlightKey;
 
   @override
   void dispose() {
@@ -100,8 +101,18 @@ class _HomeShellState extends State<HomeShell>
     ];
 
     final showSyncBar = ctrl.syncing || ctrl.syncDoneBanner;
+    final pendingUpdate = ctrl.pendingAutoUpdate;
     final pendingAnn = ctrl.pendingAutoAnnouncement;
-    if (pendingAnn != null && _autoPopupInFlightId != pendingAnn.id) {
+    if (pendingUpdate != null &&
+        _updatePopupInFlightKey != pendingUpdate.versionKey) {
+      _updatePopupInFlightKey = pendingUpdate.versionKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(showAppUpdateDialog(context, ctrl, pendingUpdate));
+      });
+    } else if (pendingUpdate == null &&
+        pendingAnn != null &&
+        _autoPopupInFlightId != pendingAnn.id) {
       _autoPopupInFlightId = pendingAnn.id;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;

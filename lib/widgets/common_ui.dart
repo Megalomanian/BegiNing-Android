@@ -338,62 +338,90 @@ class CreditFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefix = lang == 'en' ? 'By' : '作者';
+    final icpNo = AppConfig.icpFilingNumber.trim();
     return Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 8),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          InkWell(
-            onTap: () {
-              unawaited(
-                launchUrl(
-                  Uri.parse('https://github.com/Megalomanian/BegiNing'),
-                  mode: LaunchMode.externalApplication,
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              InkWell(
+                onTap: () {
+                  unawaited(
+                    launchUrl(
+                      Uri.parse('https://github.com/Megalomanian/BegiNing'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  );
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.code, size: 14, color: context.textSecondary),
+                    const SizedBox(width: 4),
+                    Text(
+                      'GitHub · BegiNing',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: context.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
-              );
-            },
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.code, size: 14, color: context.textSecondary),
-                const SizedBox(width: 4),
-                Text(
-                  'GitHub · BegiNing',
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  '·',
+                  style: TextStyle(fontSize: 12, color: context.textMuted),
+                ),
+              ),
+              InkWell(
+                onTap: () {
+                  unawaited(
+                    launchUrl(
+                      Uri.parse('https://github.com/Megalomanian'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                  );
+                },
+                child: Text(
+                  '$prefix VioLina',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     color: context.textSecondary,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              '·',
-              style: TextStyle(fontSize: 12, color: context.textMuted),
-            ),
-          ),
-          InkWell(
-            onTap: () {
-              unawaited(
-                launchUrl(
-                  Uri.parse('https://github.com/Megalomanian'),
-                  mode: LaunchMode.externalApplication,
+          if (icpNo.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () {
+                unawaited(
+                  launchUrl(
+                    Uri.parse(AppConfig.miitBeianUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                );
+              },
+              child: Text(
+                icpNo,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: context.textMuted,
+                  decoration: TextDecoration.underline,
+                  decorationColor: context.borderStrongColor,
                 ),
-              );
-            },
-            child: Text(
-              '$prefix VioLina',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: context.textSecondary,
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -534,25 +562,6 @@ Future<void> showServerConfigDialog(
   textCtrl.dispose();
 }
 
-Uri? _resolveSafePromoUri(String rawUrl, String serverBaseUrl) {
-  final s = rawUrl.trim();
-  if (s.isEmpty) return null;
-  if (s.startsWith('/') && !s.startsWith('//')) {
-    return Uri.tryParse('${AppConfig.normalizeServerUrl(serverBaseUrl)}$s');
-  }
-  final parsed = Uri.tryParse(s);
-  if (parsed == null || parsed.host.isEmpty) return null;
-  final scheme = parsed.scheme.toLowerCase();
-  if (scheme == 'https') return parsed;
-  if (scheme == 'http') {
-    final h = parsed.host.toLowerCase();
-    if (h == '127.0.0.1' || h == 'localhost' || h == '10.0.2.2') {
-      return parsed;
-    }
-  }
-  return null;
-}
-
 Future<void> showPromoAnnouncementDialog(
   BuildContext context,
   PortalController ctrl,
@@ -572,7 +581,7 @@ Future<void> showPromoAnnouncementDialog(
       : (ann.dismissLabelZh.isNotEmpty
             ? ann.dismissLabelZh
             : (isEn ? 'Got it' : '我知道了'));
-  final ctaUri = _resolveSafePromoUri(ann.ctaUrl, ctrl.serverUrl);
+  final ctaUri = AppConfig.resolveSafeExternalUri(ann.ctaUrl, ctrl.serverUrl);
   final paragraphs = body
       .split(RegExp(r'\r?\n'))
       .map((line) => line.trim())
@@ -710,4 +719,288 @@ Future<void> showPromoAnnouncementDialog(
     },
   );
   await ctrl.acknowledgePromo(ann);
+}
+
+Future<void> showAppUpdateDialog(
+  BuildContext context,
+  PortalController ctrl,
+  AppUpdateInfo info,
+) async {
+  final isEn = ctrl.lang == 'en';
+  final isForced = info.isForceRequiredFor(
+    currentBuild: ctrl.currentAppBuild,
+    currentVersion: ctrl.currentAppVersion,
+  );
+  final rawNotes = (isEn && info.changelogEn.trim().isNotEmpty)
+      ? info.changelogEn
+      : (info.changelogZh.trim().isNotEmpty
+            ? info.changelogZh
+            : ctrl.t('update.defaultNotes'));
+  final paragraphs = rawNotes
+      .split(RegExp(r'\r?\n'))
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList();
+
+  final rawPrimary = info.downloadUrl.trim().isNotEmpty
+      ? info.downloadUrl
+      : AppConfig.defaultApkDownloadPath;
+  final primaryUri =
+      AppConfig.resolveSafeExternalUri(rawPrimary, ctrl.serverUrl) ??
+      AppConfig.resolveSafeExternalUri(
+        AppConfig.defaultApkDownloadPath,
+        ctrl.serverUrl,
+      );
+  final rawFallback = info.fallbackUrl.trim().isNotEmpty
+      ? info.fallbackUrl
+      : AppConfig.fallbackReleasesUrl;
+  final parsedFallback = AppConfig.resolveSafeExternalUri(
+    rawFallback,
+    ctrl.serverUrl,
+  );
+  final fallbackUri = (parsedFallback != null && parsedFallback != primaryUri)
+      ? parsedFallback
+      : null;
+
+  var skipped = false;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: !isForced,
+    builder: (ctx) {
+      return PopScope(
+        canPop: !isForced,
+        child: Dialog(
+          backgroundColor: ctx.surfaceColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: ctx.borderColor),
+          ),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      ScoreBadge(
+                        text: isForced
+                            ? '✦ ${ctrl.t('update.forceBadge')}'
+                            : '✦ ${ctrl.t('update.badge')}',
+                        tone: isForced ? BadgeTone.fail : BadgeTone.mid,
+                      ),
+                      const Spacer(),
+                      if (!isForced)
+                        TopPillButton(
+                          padding: EdgeInsets.zero,
+                          onTap: () => Navigator.of(ctx).pop(),
+                          child: Icon(
+                            Icons.close,
+                            size: 15,
+                            color: ctx.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    ctrl.t('update.title', {'ver': info.displayVersion}),
+                    style: ctx.serifStyle(
+                      fontSize: 19.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.32,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      ctrl.t('update.versionMeta', {
+                        'cur': ctrl.currentAppVersion,
+                        'latest': info.displayVersion,
+                      }),
+                      if (info.publishedAt.trim().isNotEmpty)
+                        info.publishedAt.trim(),
+                    ].join(' · '),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: ctx.textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (isForced) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ctx.dangerBgColor,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        ctrl.t('update.forceHint'),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: ctx.dangerColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (paragraphs.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (var i = 0; i < paragraphs.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 6),
+                              Text(
+                                paragraphs[i],
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.58,
+                                  color: ctx.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      if (!isForced) ...[
+                        Expanded(
+                          child: SizedBox(
+                            height: 42,
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.of(ctx).pop(),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: ctx.subtleColor,
+                                foregroundColor: ctx.textSecondary,
+                                side: BorderSide(color: ctx.borderColor),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                              ),
+                              child: Text(ctrl.t('update.laterBtn')),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      if (primaryUri != null)
+                        Expanded(
+                          flex: isForced ? 1 : 2,
+                          child: SizedBox(
+                            height: 42,
+                            child: FilledButton(
+                              onPressed: () {
+                                if (!isForced) {
+                                  Navigator.of(ctx).pop();
+                                }
+                                unawaited(
+                                  launchUrl(
+                                    primaryUri,
+                                    mode: LaunchMode.externalApplication,
+                                  ),
+                                );
+                              },
+                              style: FilledButton.styleFrom(
+                                backgroundColor: BegiNingColors.accent,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                              ),
+                              child: Text(
+                                ctrl.t('update.downloadBtn'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (!isForced || fallbackUri != null) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        if (!isForced)
+                          TextButton(
+                            onPressed: () {
+                              skipped = true;
+                              Navigator.of(ctx).pop();
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: ctx.textMuted,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              ctrl.t('update.skipBtn'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (fallbackUri != null)
+                          TextButton(
+                            onPressed: () {
+                              unawaited(
+                                launchUrl(
+                                  fallbackUri,
+                                  mode: LaunchMode.externalApplication,
+                                ),
+                              );
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: ctx.textSecondary,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              ctrl.t('update.mirrorBtn'),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  if (skipped) {
+    await ctrl.ignoreUpdateVersion(info);
+  } else if (!isForced) {
+    ctrl.dismissPendingUpdate();
+  }
 }

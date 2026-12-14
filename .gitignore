@@ -45,3 +45,7 @@ app.*.map.json
 *.jks
 key.properties
 .env
+
+# Local environment & private deployment docs (NEVER commit!)
+AGENTS.local.md
+CLAUDE.local.md
